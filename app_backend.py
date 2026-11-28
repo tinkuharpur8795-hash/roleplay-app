@@ -209,16 +209,16 @@ class RoleplayBackend:
                 "name": "z-ai/glm-5:free",
                 "size_b": 0,   # keep whatever you use this field for; real size isn't on the listing
                 },
-            "APInex DeepSeek V4.1 Flash (free)": {
+            "APInex free/glm-5.3": {
                 "type": "cloud",
                 "provider": "apinex",
-                "name": "free/deepseek-v4.1-flash",
+                "name": "free/glm-5.3",
                 "size_b": 0,
                 },
-            "APInex HY 4 (free)": {
+            "APInex free/deepseek-v4-pro-0813": {
                 "type": "cloud",
                 "provider": "apinex",
-                "name": "free/hy4",
+                "name": "free/deepseek-v4-pro-0813",
                 "size_b": 0,
                 },
             
