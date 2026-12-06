@@ -189,6 +189,7 @@ class RoleplayBackend:
         self.MORPH_KEY = os.getenv("MORPH_API_KEY")
         self.KILO_KEY = os.getenv("KILO_API_KEY")
         self.APINEX_KEY = os.getenv("APINEX_API_KEY")
+        self.MODELSCOPE_KEY = os.getenv("MODELSCOPE_API_KEY")
         self.MODEL_OPTIONS = {
             # === FRONT-END CHAT MODELS (Creative, Fast, Roleplay-Focused) ===
 
@@ -286,6 +287,18 @@ class RoleplayBackend:
                 "provider": "morph",
                 "name": "morph-minimax3-428b",
                 "size_b": 428,
+            },
+            "ModelScope glm 5.1": {
+                "type": "cloud",
+                "provider": "modelscope",
+                "name": "zai-org/GLM-5.1",
+                "size_b": 27,
+            },
+            "ModelScope DeepSeek-V4-Pro": {
+                "type": "cloud",
+                "provider": "modelscope",
+                "name": "deepseek-ai/DeepSeek-V4-Pro-0813",
+                "size_b": 0,
             },
             }
     
@@ -1272,7 +1285,10 @@ Example of a correctly-shaped response (for a totally different idea — invent 
             return self._call_modal_endpoint(model_info["url"], messages, settings)
         elif provider == "cohere":
             return self._call_cohere(model_name, messages, settings)
+        elif provider == "modelscope":
+            return self._call_modelscope(model_name, messages, settings)
         return "Error: Unknown provider."
+        
 
     def _call_groq_with_rotation(self, model_name, messages, settings):
         total_apis = len(self.GROQ_APIS)
@@ -1762,6 +1778,62 @@ Example of a correctly-shaped response (for a totally different idea — invent 
 
         except Exception as e:
             yield f"Error: Cohere API failed: {e}"
+    def _call_modelscope(self, model_name, messages, settings):
+        if not getattr(self, "MODELSCOPE_KEY", None):
+            yield "Error: MODELSCOPE_API_KEY not found in environment (.env)"
+            return
+
+        try:
+            cache_key = "modelscope_" + self.MODELSCOPE_KEY
+            if cache_key not in self.api_clients_cache:
+                self.api_clients_cache[cache_key] = OpenAI(
+                    base_url="https://api-inference.modelscope.cn/v1",
+                    api_key=self.MODELSCOPE_KEY,
+                    max_retries=0,
+                    http_client=self.http_client,
+                )
+            client = self.api_clients_cache[cache_key]
+
+            response = client.chat.completions.create(
+                model=model_name,
+                messages=messages,
+                temperature=settings.get("temperature", 0.8),
+                max_tokens=max(settings.get("max_tokens", 500), 1000),
+                top_p=settings.get("top_p", 0.9),
+                stream=True,
+            )
+
+            first_token_time = None
+            got_text = False
+            MAX_GENERATION_TIME = 20.0
+
+            for chunk in response:
+                if not getattr(chunk, "choices", None):
+                    continue
+
+                delta = chunk.choices[0].delta
+                text = getattr(delta, "content", None)
+                if not text:
+                    # Skip reasoning-only or empty chunks
+                    continue
+
+                now = time.time()
+                if first_token_time is None:
+                    first_token_time = now
+                elif (now - first_token_time) > MAX_GENERATION_TIME:
+                    yield "\n\n[⚠️ AUTO-KILL: Model was too slow. Connection severed.]"
+                    response.close()
+                    break
+
+                got_text = True
+                yield text
+
+            if not got_text:
+                yield "Error: ModelScope returned an empty reply (rate limit or model issue)."
+            return
+
+        except Exception as e:
+            yield f"Error: ModelScope API failed: {e}"
     
     def get_fact_string(self, character, chat_id):
         # Moved to memory_context.py (MemoryContextEngine) — see that file.
