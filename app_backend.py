@@ -163,20 +163,10 @@ class RoleplayBackend:
             "missing_you": (13, 0, 17, 0),
             "night":       (21, 0, 23, 0),
         }
-        # API Keys & Models
-        self.CLOUD_APIS = [
-            {"name": "OpenRouter API 1", "base_url": "https://openrouter.ai/api/v1", "api_key": os.getenv("OPENROUTER_KEY_1")},
-            {"name": "OpenRouter API 2", "base_url": "https://openrouter.ai/api/v1", "api_key": os.getenv("OPENROUTER_KEY_2")},
-            {"name": "OpenRouter API 3", "base_url": "https://openrouter.ai/api/v1", "api_key": os.getenv("OPENROUTER_KEY_3")}
-        ]
-        self.current_api_index = 0
-
-        # --- NEW: Dual Groq API Rotation ---
-        self.GROQ_APIS = [
-            {"name": "Groq API 1", "api_key": os.getenv("GROQ_KEY_1")},
-            {"name": "Groq API 2", "api_key": os.getenv("GROQ_KEY_2")}
-        ]
-        self.current_groq_index = 0
+        # Single API keys (falls back to _KEY_1 so your existing .env still works)
+        self.OPENROUTER_KEY = os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENROUTER_KEY_1")
+        self.GROQ_KEY = os.getenv("GROQ_API_KEY") or os.getenv("GROQ_KEY_1")
+       
         self.MEGANOVA_KEY = os.getenv("MEGANOVA_KEY")
         self.GEMINI_KEY = os.getenv("GEMINI_API_KEY")
         self.MISTRAL_KEY = os.getenv("MISTRAL_API_KEY")
@@ -1237,16 +1227,7 @@ Example of a correctly-shaped response (for a totally different idea — invent 
 
         # Safely find the highest turn_id in the current reality
         return max([m.get("turn_id", 0) for m in msgs], default=0)
-    def _get_groq_client(self, api: dict) -> OpenAI:
-        key = api["api_key"]
-        if key not in self.api_clients_cache:
-            self.api_clients_cache[key] = OpenAI(
-                base_url="https://api.groq.com/openai/v1",
-                api_key=key,
-                max_retries=0,
-                http_client=self.http_client # <-- CRITICAL: Injects persistent connection
-            )
-        return self.api_clients_cache[key]
+    
     # --- LLM API Calling ---
     def call_selected_model(self, messages, settings, model_choice):
         model_info = self.MODEL_OPTIONS.get(model_choice)
@@ -1259,9 +1240,9 @@ Example of a correctly-shaped response (for a totally different idea — invent 
 
         if provider == "openrouter":
             locked_providers = model_info.get("providers", None)
-            return self._call_cloud_with_rotation(model_name, messages, settings, locked_providers)
+            return self._call_openrouter(model_name, messages, settings, locked_providers)
         elif provider == "groq":
-            return self._call_groq_with_rotation(model_name, messages, settings)
+            return self._call_groq(model_name, messages, settings)
         elif provider == "morph":  # <--- ADD THIS BLOCK
             return self._call_morph(model_name, messages, settings)
         elif provider == "meganova":
@@ -1291,43 +1272,93 @@ Example of a correctly-shaped response (for a totally different idea — invent 
             return self._call_modelscope(model_name, messages, settings)
         return "Error: Unknown provider."
         
+    def _call_openrouter(self, model_name, messages, settings, locked_providers=None):
+        if not getattr(self, "OPENROUTER_KEY", None):
+            yield "Error: OPENROUTER_API_KEY (or OPENROUTER_KEY_1) not found in environment (.env)"
+            return
 
-    def _call_groq_with_rotation(self, model_name, messages, settings):
-        total_apis = len(self.GROQ_APIS)
-
-        for _ in range(total_apis):
-            api = self.GROQ_APIS[self.current_groq_index]
-
-            if not api["api_key"]:
-                self.current_groq_index = (self.current_groq_index + 1) % total_apis
-                continue
-
-            try:
-                client = self._get_groq_client(api)
-
-                response = client.chat.completions.create(
-                    model=model_name,
-                    messages=messages,
-                    temperature=settings.get("temperature", 0.7),
-                    max_tokens=settings.get("max_tokens", 500),
-                    top_p=settings.get("top_p", 0.9),
-                    stream=True,
-                    stream_options={"include_usage": False} # ⚡ Tell the server to stop doing math
+        try:
+            cache_key = "openrouter_" + self.OPENROUTER_KEY
+            if cache_key not in self.api_clients_cache:
+                self.api_clients_cache[cache_key] = OpenAI(
+                    base_url="https://openrouter.ai/api/v1",
+                    api_key=self.OPENROUTER_KEY,
+                    max_retries=0,
+                    http_client=self.http_client,
                 )
+            client = self.api_clients_cache[cache_key]
 
+            extra_body = {}
+            if locked_providers:
+                extra_body["provider"] = {"only": locked_providers}
 
-                for chunk in response:
-                    if hasattr(chunk, 'choices') and len(chunk.choices) > 0 and chunk.choices[0].delta.content is not None:
-                        yield chunk.choices[0].delta.content
-                return # Success! Exit the loop.
+            response = client.chat.completions.create(
+                model=model_name,
+                messages=messages,
+                temperature=settings.get("temperature", 0.7),
+                max_tokens=settings.get("max_tokens", 500),
+                top_p=settings.get("top_p", 0.9),
+                extra_body=extra_body or None,
+                stream=True,
+            )
 
-            except Exception as e:
-                print(f"API {api['name']} failed: {e}")
-                # Move to the next key if this one fails (e.g., rate limited)
-                self.current_groq_index = (self.current_groq_index + 1) % total_apis
+            first_token_time = None
+            MAX_GENERATION_TIME = 20.0
 
-        yield "Error: All Groq APIs failed or reached their rate limits."
+            for chunk in response:
+                current_time = time.time()
+                if first_token_time is None:
+                    first_token_time = current_time
+                elif (current_time - first_token_time) > MAX_GENERATION_TIME:
+                    yield "\n\n[⚠️ AUTO-KILL: Model was too slow. Connection severed.]"
+                    response.close()
+                    break
 
+                if hasattr(chunk, "choices") and len(chunk.choices) > 0:
+                    delta = chunk.choices[0].delta
+                    if delta is not None and getattr(delta, "content", None) is not None:
+                        yield delta.content
+            return
+
+        except Exception as e:
+            yield f"Error: OpenRouter API failed: {e}"
+
+    def _call_groq(self, model_name, messages, settings):
+        if not getattr(self, "GROQ_KEY", None):
+            yield "Error: GROQ_API_KEY (or GROQ_KEY_1) not found in environment (.env)"
+            return
+
+        try:
+            cache_key = "groq_" + self.GROQ_KEY
+            if cache_key not in self.api_clients_cache:
+                self.api_clients_cache[cache_key] = OpenAI(
+                    base_url="https://api.groq.com/openai/v1",
+                    api_key=self.GROQ_KEY,
+                    max_retries=0,
+                    http_client=self.http_client,
+                )
+            client = self.api_clients_cache[cache_key]
+
+            response = client.chat.completions.create(
+                model=model_name,
+                messages=messages,
+                temperature=settings.get("temperature", 0.7),
+                max_tokens=settings.get("max_tokens", 500),
+                top_p=settings.get("top_p", 0.9),
+                stream=True,
+                stream_options={"include_usage": False},
+            )
+
+            for chunk in response:
+                if hasattr(chunk, "choices") and len(chunk.choices) > 0:
+                    delta = chunk.choices[0].delta
+                    if delta is not None and getattr(delta, "content", None) is not None:
+                        yield delta.content
+            return
+
+        except Exception as e:
+            yield f"Error: Groq API failed: {e}"
+    
     def _call_morph(self, model_name, messages, settings):
         if not getattr(self, "MORPH_KEY", None) or not self.MORPH_KEY:
             yield "Error: MORPH_API_KEY not found in environment (.env)"
