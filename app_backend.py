@@ -227,16 +227,18 @@ class RoleplayBackend:
             
          
            
-            "Groq LLaMA 3.3 70B  (Brain)": {
-                "type": "cloud", "provider": "groq",
-                "name": "llama-3.3-70b-versatile",
-                "size_b": 70,
-                },
-            "Groq qwen/qwen3.6-27b": {
-                "type": "cloud", "provider": "groq",
-                "name": "qwen/qwen3.6-27b",
-                "size_b": 8, 
-                },
+            "Groq GPT-OSS 120B (Brain)": {
+                "type": "cloud",
+                "provider": "groq",
+                "name": "openai/gpt-oss-120b",
+                "size_b": 120,
+            },
+            "Groq qwen/qwen3.8-27b": {
+                "type": "cloud",
+                "provider": "groq",
+                "name": "qwen/qwen3.8-27b",
+                "size_b": 27,
+            },
                         
             "Meganova 70B-Euryale": {
                 "type": "cloud",
