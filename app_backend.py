@@ -198,21 +198,27 @@ class RoleplayBackend:
                 "type": "cloud",
                 "provider": "kilo",
                 "name": "z-ai/glm-5:free",
-                "size_b": 0,   # keep whatever you use this field for; real size isn't on the listing
+                "size_b": 700,   # keep whatever you use this field for; real size isn't on the listing
                 },
             "APInex free/glm-5.3": {
                 "type": "cloud",
                 "provider": "apinex",
                 "name": "free/glm-5.3",
-                "size_b": 0,
+                "size_b": 700,
                 },
             "APInex free/deepseek-v4-pro-0813": {
                 "type": "cloud",
                 "provider": "apinex",
                 "name": "free/deepseek-v4-pro-0813",
-                "size_b": 0,
+                "size_b": 700,
                 },
-            
+            "APInex kimi-k3.1-pro-uncensored": {
+                "type": "cloud",
+                "provider": "apinex",
+                "name": "kimi-k3.1-pro-uncensored",
+                "size_b": 700,
+                },
+                
             
             
          
