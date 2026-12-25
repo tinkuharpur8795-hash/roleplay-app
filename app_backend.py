@@ -395,7 +395,7 @@ class RoleplayBackend:
                         name = data.get("name", char_data.get("name", ""))
 
                         if name:
-                            # Robust extraction for personality and prompts
+                                                       # Robust extraction for personality and prompts
                             sys_prompt = data.get("system_prompt", char_data.get("description", char_data.get("system_prompt", "")))
                             personality = data.get("personality", char_data.get("personality", ""))
                             scenario = data.get("scenario", char_data.get("scenario", ""))
@@ -417,6 +417,7 @@ class RoleplayBackend:
                             self.CHARACTER_DEFAULT_CLOTHING[name] = starting_clothes
                             master_prompt = f"{sys_prompt}\n\n{personality}\n\n" if sys_prompt or personality else ""
                             self.CHARACTERS[name] = master_prompt.strip()
+ 
                             self.CHARACTER_EXAMPLES[name] = examples if examples else ""
 
                             self.CHARACTER_SCENARIOS[name] = scenario if scenario else ""
