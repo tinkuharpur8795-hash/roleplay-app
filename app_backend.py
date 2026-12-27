@@ -212,10 +212,10 @@ class RoleplayBackend:
                 "name": "free/deepseek-v4-pro-0813",
                 "size_b": 700,
                 },
-            "APInex kimi-k3.1-pro-uncensored": {
+            "APInex free/kimi-k3": {
                 "type": "cloud",
                 "provider": "apinex",
-                "name": "kimi-k3.1-pro-uncensored",
+                "name": "free/kimi-k3",
                 "size_b": 700,
                 },
                 
